@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { User } from "../types";
-import { ApiError } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import Avatar from "./Avatar";
 import Modal from "./Modal";
 
@@ -20,6 +20,29 @@ export default function EditProfileModal({
   const [avatar, setAvatar] = useState(user.avatar);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
+  const uploadAvatar = async (file: File) => {
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
+    if (!allowedTypes.includes(file.type as (typeof allowedTypes)[number])) {
+      setError("Please choose a JPG, PNG, WebP, or GIF image.");
+      return;
+    }
+    setError("");
+    setUploading(true);
+    try {
+      const signed = await api.signMediaUpload({
+        purpose: "avatar",
+        mimeType: file.type as (typeof allowedTypes)[number],
+        sizeBytes: file.size,
+      });
+      setAvatar(await api.uploadMedia(signed, file));
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Avatar upload failed.");
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -58,15 +81,36 @@ export default function EditProfileModal({
           pattern="@?[a-zA-Z0-9_.]+"
           hint="Letters, numbers, dots, and underscores"
         />
-        <ProfileField
-          label="Avatar URL"
-          value={avatar}
-          onChange={setAvatar}
-          type="url"
-          placeholder="https://example.com/avatar.jpg"
-          required={false}
-          hint="Direct image uploads are coming next."
-        />
+        <div className="space-y-2">
+          <ProfileField
+            label="Avatar URL"
+            value={avatar}
+            onChange={setAvatar}
+            type="url"
+            placeholder="https://example.com/avatar.jpg"
+            required={false}
+            hint="Paste a URL or upload an image below."
+          />
+          <label className="block rounded-2xl border border-dashed border-violet-200 bg-violet-50/60 p-3 text-sm text-slate-600 transition hover:border-violet-300 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-slate-300">
+            <span className="font-semibold text-violet-600 dark:text-violet-300">
+              {uploading ? "Uploading avatar…" : "Upload avatar image"}
+            </span>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              disabled={uploading}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void uploadAvatar(file);
+                event.currentTarget.value = "";
+              }}
+              className="sr-only"
+            />
+            <span className="mt-1 block text-xs text-slate-400">
+              Max 5 MB. Stored through signed upload sessions.
+            </span>
+          </label>
+        </div>
 
         {error && (
           <p

@@ -8,8 +8,12 @@ import { initObservability } from "./lib/analytics";
 import { queryClient } from "./lib/queryClient";
 import { AuthProvider } from "./auth/AuthContext";
 import AuthBoundary from "./auth/AuthBoundary";
+import { registerServiceWorker } from "./lib/pwa";
+import { initPerformanceMonitoring } from "./lib/performance";
 
 initObservability();
+initPerformanceMonitoring();
+registerServiceWorker();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

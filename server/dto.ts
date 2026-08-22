@@ -8,6 +8,7 @@ export const userDto = (record: Row) => ({
   color: String(record.color),
   status: String(record.status) as "online" | "away" | "offline",
   followers: Number(record.followers ?? 0),
+  ...(record.role ? { role: String(record.role) as "user" | "admin" } : {}),
 });
 
 export const relativeTime = (value: string | number | null) => {

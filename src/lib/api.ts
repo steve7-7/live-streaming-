@@ -1,5 +1,13 @@
 import { config } from "../config";
-import type { Conversation, DirectMessage, FeedComment, FeedPost, Stream, User } from "../types";
+import type {
+  Conversation,
+  DirectMessage,
+  FeedComment,
+  FeedPost,
+  Stream,
+  User,
+  UserNotification,
+} from "../types";
 import { AUTH_EXPIRED_EVENT, authStorage, type StoredTokens } from "./authStorage";
 
 export class ApiError extends Error {
@@ -28,6 +36,71 @@ export interface PublicProfile {
   stats: ProfileStats;
   streams: Stream[];
   following: boolean;
+}
+
+export interface WalletLedgerEntry {
+  id: string;
+  type: "gift_sent" | "gift_received" | string;
+  amount: number;
+  description: string;
+  time: string;
+  createdAt: string;
+  counterparty?: User;
+}
+
+export interface WalletPayout {
+  id: string;
+  amount: number;
+  status: "pending" | "approved" | "rejected" | "paid" | string;
+  provider?: string;
+  providerRef?: string;
+  note?: string;
+  createdAt?: string;
+  reviewedAt?: string;
+}
+
+export interface WalletTopup {
+  id: string;
+  status: "pending" | "completed" | string;
+  coins: number;
+  amountCents: number;
+  currency: string;
+  provider: string;
+  providerRef: string;
+  checkoutUrl?: string;
+  wallet: WalletSummary;
+}
+
+export interface WalletSummary {
+  balance: number;
+  lifetimeReceived: number;
+  ledger: WalletLedgerEntry[];
+  payouts?: WalletPayout[];
+}
+
+export interface AdminPayout extends WalletPayout {
+  user: User;
+}
+
+export interface SignedMediaUpload {
+  id: string;
+  uploadUrl: string;
+  publicUrl: string;
+  headers: Record<string, string>;
+  maxBytes: number;
+}
+
+export interface ModerationReport {
+  id: string;
+  type: "user" | "stream" | "post" | "comment" | "message";
+  entityId?: string;
+  reason: string;
+  status: "open" | "reviewing" | "resolved" | "dismissed";
+  createdAt: string;
+  resolutionNote?: string;
+  reviewedAt?: string;
+  reporter: User;
+  reportedUser?: User;
 }
 
 type RequestOptions = Omit<RequestInit, "body"> & { body?: unknown };
@@ -129,8 +202,33 @@ export const api = {
   session: () => request<User>("/me"),
   updateProfile: (input: { name?: string; handle?: string; avatar?: string }) =>
     request<User>("/me", { method: "PATCH", body: input }),
+  signMediaUpload: (input: {
+    purpose: "avatar" | "post" | "thumbnail";
+    mimeType: "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+    sizeBytes: number;
+  }) => request<SignedMediaUpload>("/media/uploads/sign", { method: "POST", body: input }),
+  uploadMedia: async (signed: SignedMediaUpload, file: File) => {
+    const response = await fetch(signed.uploadUrl, {
+      method: "PUT",
+      headers: signed.headers,
+      body: file,
+    });
+    if (!response.ok) throw new ApiError("Media upload failed", response.status);
+    return signed.publicUrl;
+  },
   followers: () => request<User[]>("/me/followers"),
   profileStats: () => request<ProfileStats>("/me/stats"),
+  wallet: () => request<WalletSummary>("/me/wallet"),
+  topupWallet: (packageId: "starter" | "boost" | "creator") =>
+    request<WalletTopup>("/me/wallet/topups", { method: "POST", body: { packageId } }),
+  requestPayout: (amount: number, note?: string) =>
+    request<{ id: string; status: string; amount: number; wallet: WalletSummary }>(
+      "/me/wallet/payouts",
+      {
+        method: "POST",
+        body: { amount, note },
+      }
+    ),
   publicProfile: (handle: string) =>
     request<PublicProfile>(`/users/${encodeURIComponent(handle.replace(/^@/, ""))}`),
   streams: (filters: { category?: string; q?: string } = {}) =>
@@ -141,6 +239,8 @@ export const api = {
   endStream: (id: string) =>
     request<Stream>(`/streams/${encodeURIComponent(id)}/end`, { method: "PATCH" }),
   feed: () => request<FeedPost[]>("/feed"),
+  notifications: () => request<UserNotification[]>("/notifications"),
+  markNotificationsRead: () => request<void>("/notifications/read", { method: "PATCH" }),
   conversations: () => request<Conversation[]>("/conversations"),
   messages: (conversationId: string) =>
     request<DirectMessage[]>(`/conversations/${encodeURIComponent(conversationId)}/messages`),
@@ -162,4 +262,40 @@ export const api = {
     request<void>(`/follows/${encodeURIComponent(userId)}`, {
       method: following ? "POST" : "DELETE",
     }),
+  setBlock: (userId: string, blocked: boolean) =>
+    request<void>(`/blocks/${encodeURIComponent(userId)}`, {
+      method: blocked ? "POST" : "DELETE",
+    }),
+  report: (input: {
+    reportedUserId?: string;
+    type: "user" | "stream" | "post" | "comment" | "message";
+    entityId?: string;
+    reason: string;
+  }) => request<{ id: string; status: "open" }>("/reports", { method: "POST", body: input }),
+  adminReports: (status: "open" | "reviewing" | "resolved" | "dismissed" | "all" = "open") =>
+    request<ModerationReport[]>(`/admin/reports${params({ status })}`),
+  updateAdminReport: (
+    id: string,
+    input: { status: "open" | "reviewing" | "resolved" | "dismissed"; resolutionNote?: string }
+  ) =>
+    request<ModerationReport>(`/admin/reports/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: input,
+    }),
+  adminPayouts: (status: "pending" | "approved" | "rejected" | "paid" | "all" = "pending") =>
+    request<AdminPayout[]>(`/admin/payouts${params({ status })}`),
+  updateAdminPayout: (
+    id: string,
+    input: { status: "approved" | "rejected" | "paid"; providerRef?: string }
+  ) =>
+    request<AdminPayout>(`/admin/payouts/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: input,
+    }),
+  savePushSubscription: (subscription: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+  }) => request<void>("/push/subscriptions", { method: "POST", body: subscription }),
+  deletePushSubscription: (endpoint: string) =>
+    request<void>("/push/subscriptions", { method: "DELETE", body: { endpoint } }),
 };

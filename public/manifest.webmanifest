@@ -1,0 +1,34 @@
+{
+  "name": "Streamly — Live Video Social",
+  "short_name": "Streamly",
+  "description": "Discover live creators, broadcast, chat, react, and keep up with your social stream.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#020617",
+  "theme_color": "#8b5cf6",
+  "categories": ["social", "entertainment", "video"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Discover live streams",
+      "short_name": "Discover",
+      "url": "/",
+      "description": "Browse featured creators and categories."
+    },
+    {
+      "name": "Open messages",
+      "short_name": "Messages",
+      "url": "/messages",
+      "description": "Jump back into your conversations."
+    }
+  ]
+}

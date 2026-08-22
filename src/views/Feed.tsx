@@ -9,19 +9,33 @@ import Modal from "../components/Modal";
 import StoriesBar from "../components/StoriesBar";
 import { cn } from "../utils/cn";
 import { useFeed, useSession } from "../hooks/useData";
-import { useAddComment, useSetFollow, useSetPostLike } from "../hooks/useSocialMutations";
+import {
+  useAddComment,
+  useReport,
+  useSetFollow,
+  useSetPostLike,
+} from "../hooks/useSocialMutations";
 
 // Comment counts are lifted to Feed so they stay in sync after adding new ones
+type ReportTarget = {
+  type: "post" | "comment";
+  entityId: string;
+  reportedUserId: string;
+  label: string;
+};
+
 function PostCard({
   post,
   commentCount,
   onOpenComments,
   onRequireAuth,
+  onReport,
 }: {
   post: FeedPost;
   commentCount: number;
   onOpenComments: (p: FeedPost) => void;
   onRequireAuth: () => boolean;
+  onReport: (target: ReportTarget) => void;
 }) {
   const [liked, setLiked] = useState(post.liked);
   const [likes, setLikes] = useState(post.likes);
@@ -81,7 +95,13 @@ function PostCard({
         className="shimmer relative aspect-square bg-slate-100 dark:bg-slate-800 cursor-pointer"
         onDoubleClick={toggle}
       >
-        <img src={post.media} alt="" className="h-full w-full object-cover" />
+        <img
+          src={post.media}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover"
+        />
         {post.isVideo && (
           <span className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-xs font-medium text-white backdrop-blur">
             <Icon.Video className="h-3.5 w-3.5" /> Reel
@@ -117,8 +137,21 @@ function PostCard({
             <Icon.Comment className="h-6 w-6" />
             {commentCount}
           </button>
-          <button className="flex items-center gap-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 transition hover:text-violet-500">
+          <button
+            onClick={() => {
+              if (!onRequireAuth()) return;
+              onReport({
+                type: "post",
+                entityId: post.id,
+                reportedUserId: post.user.id,
+                label: `${post.user.name}'s post`,
+              });
+            }}
+            className="flex items-center gap-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 transition hover:text-red-500"
+            aria-label={`Report ${post.user.name}'s post`}
+          >
             <Icon.Share className="h-6 w-6" />
+            Report
           </button>
         </div>
         <p className="text-sm text-slate-700 dark:text-slate-200">
@@ -151,7 +184,11 @@ export default function Feed({ onGoLive }: { onGoLive: () => void }) {
   const [allComments, setAllComments] = useState<Record<string, FeedComment[]>>({});
   const [activePostId, setActivePostId] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [reportReason, setReportReason] = useState("");
+  const [reportSent, setReportSent] = useState(false);
   const addCommentMutation = useAddComment();
+  const reportMutation = useReport();
 
   const activePost = posts.find((p) => p.id === activePostId) ?? null;
   const activeComments = activePostId
@@ -159,6 +196,23 @@ export default function Feed({ onGoLive }: { onGoLive: () => void }) {
     : [];
 
   const openComments = (p: FeedPost) => setActivePostId(p.id);
+  const openReport = (target: ReportTarget) => {
+    setReportTarget(target);
+    setReportSent(false);
+    setReportReason("");
+  };
+
+  const submitReport = async () => {
+    if (!reportTarget || !reportReason.trim() || !requireAuth()) return;
+    await reportMutation.mutateAsync({
+      reportedUserId: reportTarget.reportedUserId,
+      type: reportTarget.type,
+      entityId: reportTarget.entityId,
+      reason: reportReason.trim(),
+    });
+    setReportReason("");
+    setReportSent(true);
+  };
 
   const addComment = () => {
     if (!text.trim() || !activePostId || !requireAuth()) return;
@@ -218,6 +272,7 @@ export default function Feed({ onGoLive }: { onGoLive: () => void }) {
           commentCount={(allComments[p.id] ?? p.comments).length}
           onOpenComments={openComments}
           onRequireAuth={requireAuth}
+          onReport={openReport}
         />
       ))}
 
@@ -240,15 +295,31 @@ export default function Feed({ onGoLive }: { onGoLive: () => void }) {
                   {c.time} · {c.likes} {c.likes === 1 ? "like" : "likes"}
                 </p>
               </div>
-              <button
-                onClick={() => likeComment(c.id)}
-                className={cn(
-                  "shrink-0 transition active:scale-90",
-                  c.liked ? "text-red-500" : "text-slate-400"
-                )}
-              >
-                <Icon.Heart className={cn("h-4 w-4", c.liked && "fill-red-500")} />
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  onClick={() =>
+                    openReport({
+                      type: "comment",
+                      entityId: c.id,
+                      reportedUserId: c.user.id,
+                      label: `${c.user.name}'s comment`,
+                    })
+                  }
+                  className="text-xs font-semibold text-slate-400 transition hover:text-red-500"
+                >
+                  Report
+                </button>
+                <button
+                  onClick={() => likeComment(c.id)}
+                  className={cn(
+                    "transition active:scale-90",
+                    c.liked ? "text-red-500" : "text-slate-400"
+                  )}
+                  aria-label={`Like ${c.user.name}'s comment`}
+                >
+                  <Icon.Heart className={cn("h-4 w-4", c.liked && "fill-red-500")} />
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -267,6 +338,37 @@ export default function Feed({ onGoLive }: { onGoLive: () => void }) {
             <Icon.Send className="h-4 w-4" />
           </button>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(reportTarget)}
+        onClose={() => setReportTarget(null)}
+        title={reportTarget ? `Report ${reportTarget.label}` : "Report content"}
+      >
+        {reportSent ? (
+          <div className="rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-200">
+            Thanks — your report was sent to the moderation queue.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-500">
+              Tell us what happened. Reports are private and help moderators review the content.
+            </p>
+            <textarea
+              value={reportReason}
+              onChange={(event) => setReportReason(event.target.value)}
+              placeholder="Describe the issue…"
+              className="min-h-28 w-full rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:border-violet-400 dark:border-slate-700 dark:bg-slate-800"
+            />
+            <button
+              onClick={() => void submitReport()}
+              disabled={reportMutation.isPending || reportReason.trim().length < 3}
+              className="w-full rounded-full bg-violet-500 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-600 disabled:opacity-60"
+            >
+              Submit report
+            </button>
+          </div>
+        )}
       </Modal>
     </div>
   );

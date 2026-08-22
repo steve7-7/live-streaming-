@@ -3,8 +3,10 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import Avatar from "../components/Avatar";
 import { Icon } from "../components/Icons";
+import Modal from "../components/Modal";
 import { usePublicProfile } from "../hooks/useData";
-import { useSetFollow } from "../hooks/useSocialMutations";
+import { usePageMeta } from "../hooks/usePageMeta";
+import { useReport, useSetBlock, useSetFollow } from "../hooks/useSocialMutations";
 import type { Stream } from "../types";
 import { cn } from "../utils/cn";
 
@@ -14,7 +16,24 @@ export default function PublicProfile({ onWatch }: { onWatch: (stream: Stream) =
   const { user: currentUser } = useAuth();
   const { data: profile, isPending, isError, refetch } = usePublicProfile(handle);
   const followMutation = useSetFollow();
+  const blockMutation = useSetBlock();
+  const reportMutation = useReport();
   const [followingOverride, setFollowingOverride] = useState<boolean | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState("");
+  const [reportSent, setReportSent] = useState(false);
+  usePageMeta({
+    title: profile
+      ? `${profile.user.name} (${profile.user.handle}) — Streamly`
+      : "Creator profile — Streamly",
+    description: profile
+      ? `Watch ${profile.user.name}'s streams on Streamly. ${profile.stats.followers.toLocaleString()} followers and ${profile.stats.streams.toLocaleString()} streams.`
+      : "Explore creator profiles, live streams, followers, and replays on Streamly.",
+    image: profile?.user.avatar || profile?.streams[0]?.thumbnail || "/icon.svg",
+    type: "profile",
+    enabled: Boolean(profile),
+  });
 
   if (isPending) {
     return (
@@ -63,11 +82,14 @@ export default function PublicProfile({ onWatch }: { onWatch: (stream: Stream) =
     profile.stats.followers +
     (followingOverride === null ? 0 : following === profile.following ? 0 : following ? 1 : -1);
 
+  const requireAuth = () => {
+    if (currentUser) return true;
+    navigate(`/login?next=/u/${handle.replace(/^@/, "")}`);
+    return false;
+  };
+
   const toggleFollow = async () => {
-    if (!currentUser) {
-      navigate(`/login?next=/u/${handle.replace(/^@/, "")}`);
-      return;
-    }
+    if (!requireAuth()) return;
     const next = !following;
     setFollowingOverride(next);
     try {
@@ -75,6 +97,30 @@ export default function PublicProfile({ onWatch }: { onWatch: (stream: Stream) =
     } catch {
       setFollowingOverride(following);
     }
+  };
+
+  const toggleBlock = async () => {
+    if (!requireAuth()) return;
+    const next = !blocked;
+    setBlocked(next);
+    if (next) setFollowingOverride(false);
+    try {
+      await blockMutation.mutateAsync({ userId: profile.user.id, blocked: next });
+    } catch {
+      setBlocked(!next);
+    }
+  };
+
+  const submitReport = async () => {
+    if (!profile || !reportReason.trim() || !requireAuth()) return;
+    await reportMutation.mutateAsync({
+      reportedUserId: profile.user.id,
+      type: "user",
+      entityId: profile.user.id,
+      reason: reportReason.trim(),
+    });
+    setReportSent(true);
+    setReportReason("");
   };
 
   const stats = [
@@ -100,18 +146,41 @@ export default function PublicProfile({ onWatch }: { onWatch: (stream: Stream) =
                 Edit your profile
               </button>
             ) : (
-              <button
-                onClick={() => void toggleFollow()}
-                disabled={followMutation.isPending}
-                className={cn(
-                  "rounded-full px-6 py-2 text-sm font-semibold transition disabled:opacity-60",
-                  following
-                    ? "border border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                    : "bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white"
-                )}
-              >
-                {following ? "Following ✓" : "Follow"}
-              </button>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  onClick={() => void toggleFollow()}
+                  disabled={followMutation.isPending || blocked}
+                  className={cn(
+                    "rounded-full px-6 py-2 text-sm font-semibold transition disabled:opacity-60",
+                    following
+                      ? "border border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                      : "bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white"
+                  )}
+                >
+                  {following ? "Following ✓" : "Follow"}
+                </button>
+                <button
+                  onClick={() => {
+                    setReportSent(false);
+                    setReportOpen(true);
+                  }}
+                  className="rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Report
+                </button>
+                <button
+                  onClick={() => void toggleBlock()}
+                  disabled={blockMutation.isPending}
+                  className={cn(
+                    "rounded-full px-4 py-2 text-sm font-semibold transition disabled:opacity-60",
+                    blocked
+                      ? "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                      : "bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20"
+                  )}
+                >
+                  {blocked ? "Unblock" : "Block"}
+                </button>
+              </div>
             )}
           </div>
           <h1 className="mt-3 text-2xl font-bold text-slate-800 dark:text-white">
@@ -121,6 +190,11 @@ export default function PublicProfile({ onWatch }: { onWatch: (stream: Stream) =
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
             🎥 Creator on Streamly · Sharing live moments with the community ✨
           </p>
+          {blocked && (
+            <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+              You blocked this creator. Their posts and messages are hidden until you unblock them.
+            </div>
+          )}
           <div className="mt-4 grid grid-cols-3 gap-2">
             {stats.map((stat) => (
               <div
@@ -139,7 +213,11 @@ export default function PublicProfile({ onWatch }: { onWatch: (stream: Stream) =
         <h2 className="mb-3 flex items-center gap-2 font-bold text-slate-800 dark:text-white">
           <Icon.Video className="h-5 w-5" /> Streams
         </h2>
-        {profile.streams.length === 0 ? (
+        {blocked ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 py-10 text-center text-sm text-slate-400 dark:border-slate-700">
+            Streams from blocked creators are hidden.
+          </div>
+        ) : profile.streams.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 py-10 text-center text-sm text-slate-400 dark:border-slate-700">
             No streams to show yet.
           </div>
@@ -155,6 +233,8 @@ export default function PublicProfile({ onWatch }: { onWatch: (stream: Stream) =
                   <img
                     src={stream.thumbnail}
                     alt={stream.title}
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover"
                   />
                   <span className="absolute bottom-1 right-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white">
@@ -169,6 +249,37 @@ export default function PublicProfile({ onWatch }: { onWatch: (stream: Stream) =
           </div>
         )}
       </section>
+
+      <Modal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        title={`Report ${profile.user.name}`}
+      >
+        {reportSent ? (
+          <div className="rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-200">
+            Thanks — your report was sent to the moderation queue.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-500">
+              Tell us what happened. Reports are private and help keep Streamly safe.
+            </p>
+            <textarea
+              value={reportReason}
+              onChange={(event) => setReportReason(event.target.value)}
+              placeholder="Describe the issue…"
+              className="min-h-28 w-full rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:border-violet-400 dark:border-slate-700 dark:bg-slate-800"
+            />
+            <button
+              onClick={() => void submitReport()}
+              disabled={reportMutation.isPending || reportReason.trim().length < 3}
+              className="w-full rounded-full bg-violet-500 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-600 disabled:opacity-60"
+            >
+              Submit report
+            </button>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

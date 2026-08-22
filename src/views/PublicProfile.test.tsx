@@ -36,4 +36,20 @@ describe("PublicProfile", () => {
     await interaction.click(screen.getByRole("button", { name: new RegExp(stream.title) }));
     expect(onWatch).toHaveBeenCalledWith(stream);
   });
+
+  it("supports reporting and blocking a creator", async () => {
+    const interaction = userEvent.setup();
+    mount();
+
+    await interaction.click(screen.getByRole("button", { name: "Report" }));
+    expect(screen.getByRole("dialog", { name: `Report ${users[0].name}` })).toBeInTheDocument();
+    await interaction.type(screen.getByPlaceholderText(/describe the issue/i), "Unsafe stream");
+    await interaction.click(screen.getByRole("button", { name: "Submit report" }));
+    expect(await screen.findByText(/report was sent/i)).toBeInTheDocument();
+    await interaction.keyboard("{Escape}");
+
+    await interaction.click(screen.getByRole("button", { name: "Block" }));
+    expect(screen.getByText(/you blocked this creator/i)).toBeInTheDocument();
+    expect(screen.getByText(/streams from blocked creators are hidden/i)).toBeInTheDocument();
+  });
 });

@@ -6,6 +6,7 @@ export interface User {
   color: string;
   status: "online" | "away" | "offline";
   followers: number;
+  role?: "user" | "admin";
 }
 
 export interface Stream {
@@ -47,6 +48,16 @@ export interface Reaction {
   id: string;
   emoji: string;
   x: number;
+}
+
+export interface UserNotification {
+  id: string;
+  user: User;
+  text: string;
+  time: string;
+  type: "live" | "follow" | "comment" | "like" | "gift" | "call";
+  unread: boolean;
+  entityId?: string;
 }
 
 export interface FeedComment {

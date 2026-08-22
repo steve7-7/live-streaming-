@@ -17,6 +17,14 @@ export const config = {
   livekitUrl: env("VITE_LIVEKIT_URL"),
   /** Sentry DSN — error reporting activates only when set. */
   sentryDsn: env("VITE_SENTRY_DSN"),
-  /** Forward analytics events to a provider — wired in Phase 4. */
+  /** PWA shell: manifest, service worker registration, and install prompt. */
+  enablePwa: env("VITE_ENABLE_PWA") === "true",
+  /** Browser push requires a VAPID public key; empty keeps the UI hidden. */
+  vapidPublicKey: env("VITE_VAPID_PUBLIC_KEY"),
+  /** Forward analytics events to the first-party collector (Phase 4). */
+  analyticsUrl: env(
+    "VITE_ANALYTICS_URL",
+    `${env("VITE_API_URL", "/api").replace(/\/$/, "")}/analytics`
+  ),
   enableAnalytics: env("VITE_ENABLE_ANALYTICS") === "true",
 } as const;
