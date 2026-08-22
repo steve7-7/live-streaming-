@@ -9,7 +9,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import type { Stream } from "./types";
+import type { Stream, User } from "./types";
 import { me } from "./data";
 import { Icon } from "./components/Icons";
 import Avatar from "./components/Avatar";
@@ -26,12 +26,16 @@ import PreJoin from "./components/PreJoin";
 import NotificationsPanel from "./components/NotificationsPanel";
 import { track } from "./lib/analytics";
 import { cn } from "./utils/cn";
-import { queryKeys, useStream } from "./hooks/useData";
+import { queryKeys, useNotifications, useStream } from "./hooks/useData";
 import { useAuth } from "./auth/AuthContext";
 import { api } from "./lib/api";
 import { queryClient } from "./lib/queryClient";
 import AuthScreen from "./auth/AuthScreen";
 import { config } from "./config";
+import { useRealtimeUser, type CallInvite } from "./hooks/useRealtimeUser";
+import { usePwaInstall } from "./hooks/usePwaInstall";
+import { usePageMeta } from "./hooks/usePageMeta";
+import { useServiceWorkerUpdate } from "./hooks/useServiceWorkerUpdate";
 
 type Tab = "discover" | "feed" | "messages" | "profile";
 
@@ -40,6 +44,38 @@ const TAB_ROUTES: Record<Tab, string> = {
   feed: "/feed",
   messages: "/messages",
   profile: "/profile",
+};
+
+const pageMetaForPath = (path: string) => {
+  if (path === "/feed") {
+    return {
+      title: "Feed — Streamly",
+      description: "Catch up with creator posts, comments, likes, and moments from Streamly.",
+    };
+  }
+  if (path === "/messages") {
+    return {
+      title: "Messages — Streamly",
+      description: "Keep conversations, realtime typing, and calls moving on Streamly.",
+    };
+  }
+  if (path === "/profile") {
+    return {
+      title: "Your profile — Streamly",
+      description: "Manage your Streamly creator profile, followers, stats, and settings.",
+    };
+  }
+  if (path === "/login") {
+    return {
+      title: "Sign in — Streamly",
+      description: "Sign in to Streamly to go live, chat, follow creators, and send messages.",
+    };
+  }
+  return {
+    title: "Streamly — Live Video Social",
+    description:
+      "Discover live creators, broadcast, chat, react, and keep up with your social stream.",
+  };
 };
 
 function makeCallStream(
@@ -75,7 +111,7 @@ export default function App() {
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [incoming, setIncoming] = useState(false);
+  const [incoming, setIncoming] = useState<CallInvite | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
   const [lobby, setLobby] = useState<null | { mode: "broadcast" | "group" }>(null);
 
@@ -83,6 +119,16 @@ export default function App() {
   const [camOn, setCamOn] = useState(true);
   const [micOn, setMicOn] = useState(true);
   const [facing, setFacing] = useState<"user" | "environment">("user");
+  const realtimeUser = useRealtimeUser(user?.id);
+  const pwaInstall = usePwaInstall();
+  const pwaUpdate = useServiceWorkerUpdate();
+  const { data: notifications = [] } = useNotifications();
+  const unreadNotifications = notifications.filter((note) => note.unread).length;
+  const staticMeta = pageMetaForPath(location.pathname);
+  usePageMeta({
+    ...staticMeta,
+    enabled: !inCall && !location.pathname.startsWith("/u/"),
+  });
 
   // Apply and persist theme
   useEffect(() => {
@@ -90,9 +136,20 @@ export default function App() {
     localStorage.setItem("theme", dark ? "dark" : "light");
   }, [dark]);
 
-  // Simulate an incoming call once after initial mount, not on re-renders
+  // Fixture mode keeps the old demo ring; realtime mode listens for real call invites.
   useEffect(() => {
-    const t = setTimeout(() => setIncoming(true), 14000);
+    if (config.enableRealtime) return;
+    const t = setTimeout(
+      () =>
+        setIncoming({
+          id: "demo-invite",
+          caller: me,
+          audioOnly: false,
+          roomId: "group",
+          expiresAt: new Date(Date.now() + 30_000).toISOString(),
+        }),
+      14000
+    );
     return () => clearTimeout(t);
   }, []);
 
@@ -132,9 +189,19 @@ export default function App() {
     navigate(`/live/${s.id}`);
   };
 
-  const startGroupCall = (audioOnly: boolean) => {
+  const startGroupCall = (audioOnly: boolean, recipient?: User) => {
     setCamOn(!audioOnly);
-    track("call_start", { audioOnly });
+    track("call_start", { audioOnly, recipientId: recipient?.id });
+    if (recipient && realtimeUser.enabled) {
+      void realtimeUser
+        .sendCallInvite(recipient.id, audioOnly)
+        .then((invite) => navigate(`/live/${invite.roomId}`))
+        .catch((error) => {
+          console.warn("Unable to send realtime call invite", error);
+          navigate("/live/group");
+        });
+      return;
+    }
     navigate("/live/group");
   };
 
@@ -145,6 +212,8 @@ export default function App() {
     else navigate(-1);
   };
 
+  const activeIncoming = realtimeUser.incomingInvite ?? incoming;
+
   const navItems: { id: Tab; label: string; icon: ReactNode }[] = [
     { id: "discover", label: "Discover", icon: <Icon.Compass className="h-6 w-6" /> },
     { id: "feed", label: "Feed", icon: <Icon.Home className="h-6 w-6" /> },
@@ -154,6 +223,27 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-white">
+      {pwaUpdate.updateReady && !hideShell && (
+        <div className="fixed inset-x-0 top-3 z-[70] mx-auto flex w-[92%] max-w-md items-center gap-3 rounded-2xl border border-violet-200 bg-white p-3 text-sm shadow-2xl dark:border-violet-500/30 dark:bg-slate-900">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-500 text-white">
+            <Icon.Sparkle className="h-4 w-4" />
+          </div>
+          <p className="flex-1 text-slate-700 dark:text-slate-200">
+            A fresh Streamly update is ready.
+          </p>
+          <button onClick={pwaUpdate.reload} className="font-semibold text-violet-500">
+            Reload
+          </button>
+          <button
+            onClick={pwaUpdate.dismiss}
+            className="text-slate-400"
+            aria-label="Dismiss update"
+          >
+            <Icon.Close className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Top bar (desktop + mobile) */}
       {!hideShell && (
         <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl">
@@ -167,13 +257,24 @@ export default function App() {
               </span>
             </div>
             <div className="flex items-center gap-1">
+              {pwaInstall.canInstall && (
+                <button
+                  onClick={pwaInstall.promptInstall}
+                  className="hidden rounded-full bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-600 transition hover:bg-violet-100 dark:bg-violet-500/10 dark:text-violet-200 dark:hover:bg-violet-500/20 sm:inline-flex"
+                  aria-label="Install Streamly app"
+                >
+                  Install app
+                </button>
+              )}
               <button
                 onClick={() => setNotifOpen(true)}
                 className="relative rounded-full p-2.5 text-slate-500 transition hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Open notifications"
               >
                 <Icon.Bell className="h-5 w-5" />
-                <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500" />
+                {unreadNotifications > 0 && (
+                  <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500" />
+                )}
               </button>
               <button
                 onClick={() => setDark(!dark)}
@@ -259,7 +360,7 @@ export default function App() {
             path="/messages"
             element={
               user ? (
-                <Messages onCall={startGroupCall} />
+                <Messages onCall={startGroupCall} onTyping={realtimeUser.sendTyping} />
               ) : (
                 <Navigate to="/login?next=/messages" replace />
               )
@@ -321,14 +422,23 @@ export default function App() {
       )}
 
       {/* Incoming call — only show when not already in a call */}
-      {incoming && !hideShell && !lobby && (
+      {activeIncoming && !hideShell && !lobby && (
         <IncomingCall
+          caller={activeIncoming.caller}
+          audioOnly={activeIncoming.audioOnly}
           onAccept={() => {
-            setIncoming(false);
-            track("call_accept");
-            navigate("/live/group");
+            const roomId = activeIncoming.roomId;
+            setIncoming(null);
+            realtimeUser.clearIncomingInvite();
+            setCamOn(!activeIncoming.audioOnly);
+            track("call_accept", { roomId });
+            navigate(`/live/${roomId}`);
           }}
-          onDecline={() => setIncoming(false)}
+          onDecline={() => {
+            realtimeUser.declineCallInvite(activeIncoming.id);
+            realtimeUser.clearIncomingInvite();
+            setIncoming(null);
+          }}
         />
       )}
 
@@ -398,7 +508,7 @@ function LiveCall({
 }) {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
-  const isLocalRoom = id === "broadcast" || id === "group";
+  const isLocalRoom = id === "broadcast" || id === "group" || Boolean(id?.startsWith("call-"));
   const hostedMode = id ? sessionStorage.getItem(`streamly_host_stream:${id}`) : null;
   const { data: remoteStream, isPending, isError } = useStream(isLocalRoom ? undefined : id);
 
@@ -412,12 +522,22 @@ function LiveCall({
       searchParams.get("category") || "Call",
       "broadcast"
     );
-  } else if (id === "group") {
+  } else if (id === "group" || id?.startsWith("call-")) {
     mode = "group";
-    stream = makeCallStream(currentUser);
+    stream = makeCallStream(currentUser, "Group Call", "Call", id ?? "group");
   } else {
     stream = remoteStream ?? null;
   }
+
+  usePageMeta({
+    title: stream ? `${stream.title} — Streamly` : "Live stream — Streamly",
+    description: stream
+      ? `${stream.host.name} is ${stream.live ? "live" : "on replay"} with ${stream.viewers.toLocaleString()} viewers in ${stream.category}. Watch, chat, and react on Streamly.`
+      : "Watch live creators, chat, and react on Streamly.",
+    image: stream?.thumbnail || "/icon.svg",
+    type: "video.other",
+    enabled: Boolean(stream),
+  });
 
   if (!isLocalRoom && isPending) {
     return <div className="shimmer min-h-screen bg-slate-950" aria-label="Loading stream" />;

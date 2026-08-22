@@ -31,6 +31,8 @@ export default function Avatar({
       <img
         src={user.avatar}
         alt={user.name}
+        loading="lazy"
+        decoding="async"
         className={cn(
           "rounded-full object-cover bg-slate-200",
           sizes[size],

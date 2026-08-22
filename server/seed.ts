@@ -22,6 +22,7 @@ export async function seedDatabase() {
       me.color,
       me.status
     );
+    db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(me.id);
     users.forEach((user) =>
       insertUser.run(
         user.id,
@@ -34,6 +35,12 @@ export async function seedDatabase() {
         user.status
       )
     );
+
+    const insertWallet = db.prepare(
+      "INSERT OR IGNORE INTO wallets (user_id, balance) VALUES (?, ?)"
+    );
+    insertWallet.run(me.id, 2500);
+    users.forEach((user) => insertWallet.run(user.id, 750));
 
     const insertFollow = db.prepare("INSERT INTO follows (follower_id, followed_id) VALUES (?, ?)");
     users.slice(0, 4).forEach((user) => insertFollow.run(user.id, me.id));

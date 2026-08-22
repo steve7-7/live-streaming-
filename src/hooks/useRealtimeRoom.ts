@@ -47,6 +47,16 @@ export function useRealtimeRoom(streamId: string) {
     socket.on("chat.message", (message: ChatMessage) =>
       setMessages((current) => [...current.slice(-99), message])
     );
+    socket.on("chat.deleted", ({ messageId }: { messageId: string }) =>
+      setMessages((current) => current.filter((message) => message.id !== messageId))
+    );
+    socket.on(
+      "room.kicked",
+      ({ streamId: kickedStreamId, reason }: { streamId: string; reason: string }) => {
+        if (kickedStreamId === streamId) setError(reason || "You were removed from this live room");
+      }
+    );
+    socket.on("wallet.updated", () => window.dispatchEvent(new Event("streamly:wallet-updated")));
     socket.on("room.system", (message: ChatMessage) =>
       setMessages((current) => [...current.slice(-99), message])
     );
@@ -112,5 +122,11 @@ export function useRealtimeRoom(streamId: string) {
     sendMessage: (text: string) => socketRef.current?.emit("chat.send", { streamId, text }),
     sendReaction: (emoji: string) => socketRef.current?.emit("reaction.send", { streamId, emoji }),
     sendGift: (giftId: string) => socketRef.current?.emit("gift.send", { streamId, giftId }),
+    moderate: (input: {
+      action: "delete" | "mute" | "kick";
+      messageId?: string;
+      targetUserId?: string;
+      reason?: string;
+    }) => socketRef.current?.emit("room.moderate", { streamId, ...input }),
   };
 }

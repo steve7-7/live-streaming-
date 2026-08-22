@@ -48,6 +48,20 @@ describe("Feed", () => {
     expect(screen.getByText(`View all ${before + 1} comments`)).toBeInTheDocument();
   });
 
+  it("reports a feed post", async () => {
+    const user = userEvent.setup();
+    render(<Feed onGoLive={() => {}} />);
+    const post = feedPosts[0];
+
+    await user.click(screen.getByRole("button", { name: `Report ${post.user.name}'s post` }));
+    expect(
+      screen.getByRole("dialog", { name: `Report ${post.user.name}'s post` })
+    ).toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText(/describe the issue/i), "Unsafe content");
+    await user.click(screen.getByRole("button", { name: "Submit report" }));
+    expect(await screen.findByText(/report was sent/i)).toBeInTheDocument();
+  });
+
   it("toggles the follow button", async () => {
     const user = userEvent.setup();
     render(<Feed onGoLive={() => {}} />);

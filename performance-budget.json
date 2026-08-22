@@ -1,0 +1,8 @@
+{
+  "budgets": {
+    "maxInitialJsKb": 750,
+    "maxCssKb": 120,
+    "maxTotalAssetKb": 1200,
+    "maxSingleFileHtmlKb": 1700
+  }
+}
