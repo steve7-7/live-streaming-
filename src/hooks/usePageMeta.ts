@@ -6,8 +6,12 @@ interface PageMeta {
   image?: string;
   type?: "website" | "profile" | "video.other";
   url?: string;
+  robots?: string;
   enabled?: boolean;
 }
+
+const DEFAULT_ROBOTS =
+  "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1";
 
 const setMeta = (
   selector: string,
@@ -40,14 +44,17 @@ export function usePageMeta({
   image = "/icon.svg",
   type = "website",
   url,
+  robots = DEFAULT_ROBOTS,
   enabled = true,
 }: PageMeta) {
   useEffect(() => {
     if (!enabled) return;
-    const absoluteUrl = url ?? window.location.href;
+    const absoluteUrl = url ?? `${window.location.origin}${window.location.pathname}`;
     const absoluteImage = new URL(image, window.location.origin).href;
 
     document.title = title;
+    setMeta('meta[name="robots"]', "name", "robots", robots);
+    setMeta('meta[name="googlebot"]', "name", "googlebot", robots);
     setMeta('meta[name="description"]', "name", "description", description);
     setMeta('meta[property="og:title"]', "property", "og:title", title);
     setMeta('meta[property="og:description"]', "property", "og:description", description);
@@ -59,5 +66,5 @@ export function usePageMeta({
     setMeta('meta[name="twitter:description"]', "name", "twitter:description", description);
     setMeta('meta[name="twitter:image"]', "name", "twitter:image", absoluteImage);
     setCanonical(absoluteUrl);
-  }, [description, enabled, image, title, type, url]);
+  }, [description, enabled, image, robots, title, type, url]);
 }
