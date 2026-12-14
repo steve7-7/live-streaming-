@@ -1,4 +1,11 @@
 User-agent: *
 Allow: /
+Allow: /feed
+Allow: /messages
+Allow: /profile
+Allow: /login
+Allow: /u/
+Allow: /live/
+Allow: /sitemap.xml
 
-Sitemap: /sitemap.xml
+Sitemap: https://afterdark.hyper.co.ke/sitemap.xml

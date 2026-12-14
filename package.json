@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && tsx scripts/generate-pages-seo.ts",
     "perf:budget": "npm run build && node scripts/check-performance-budget.mjs",
     "perf:lighthouse": "npm run build && lhci autorun --config=./lighthouserc.cjs",
     "preview": "vite preview",

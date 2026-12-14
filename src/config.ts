@@ -2,6 +2,9 @@
 const env = (key: string, fallback = ""): string =>
   (import.meta.env[key] as string | undefined) ?? fallback;
 
+const popunderScriptUrl = env("VITE_POPUNDER_SCRIPT_URL").trim();
+const popunderUrl = env("VITE_POPUNDER_URL").trim();
+
 export const config = {
   /** REST API base URL. Calls are enabled separately so the built-in demo remains shippable. */
   apiUrl: env("VITE_API_URL", "/api").replace(/\/$/, ""),
@@ -27,4 +30,10 @@ export const config = {
     `${env("VITE_API_URL", "/api").replace(/\/$/, "")}/analytics`
   ),
   enableAnalytics: env("VITE_ENABLE_ANALYTICS") === "true",
+  /** First-click popunder ad (activates when a script or URL is set unless disabled). */
+  enablePopunder:
+    env("VITE_ENABLE_POPUNDER") !== "false" && Boolean(popunderScriptUrl || popunderUrl),
+  popunderScriptUrl,
+  popunderScriptAttrs: env("VITE_POPUNDER_SCRIPT_ATTRS").trim(),
+  popunderUrl,
 } as const;

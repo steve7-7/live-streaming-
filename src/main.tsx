@@ -10,10 +10,12 @@ import { AuthProvider } from "./auth/AuthContext";
 import AuthBoundary from "./auth/AuthBoundary";
 import { registerServiceWorker } from "./lib/pwa";
 import { initPerformanceMonitoring } from "./lib/performance";
+import { initPopunder } from "./lib/popunder";
 
 initObservability();
 initPerformanceMonitoring();
 registerServiceWorker();
+initPopunder();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

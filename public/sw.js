@@ -68,7 +68,9 @@ self.addEventListener("fetch", (event) => {
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith("/api") ||
-    url.pathname.startsWith("/socket.io")
+    url.pathname.startsWith("/socket.io") ||
+    url.pathname === "/robots.txt" ||
+    url.pathname === "/sitemap.xml"
   ) {
     return;
   }
